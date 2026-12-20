@@ -15,9 +15,11 @@
   --accent:#B6F436; --accent-dim:#7d9e2b; --accent-ink:#0E0F12;
   --blue:#5FB0FF; --danger:#FF5C5C; --warn:#FFB23E;
   --r:14px; --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
+  --vx:0px; --vy:0px; --vbot:0px; --vh:100%; --vw:100%;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{overscroll-behavior:none}
+html{overscroll-behavior:none;-webkit-text-size-adjust:100%;touch-action:manipulation}
+button,input,a{touch-action:manipulation}
 html,body{margin:0}
 body{
   background:var(--bg); color:var(--text);
@@ -113,7 +115,9 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.01em}
 .addex:active{background:var(--surface)}
 
 /* rest timer */
-.rest{position:fixed;left:0;right:0;bottom:calc(74px + var(--safe-b));z-index:30;display:none}
+.rest{position:fixed;left:0;right:0;bottom:calc(74px + var(--safe-b));z-index:30;display:none;
+  transform:translate(var(--vx),var(--vbot))}
+body.kb .rest{transform:none}
 .rest.on{display:block}
 .rest .inner{max-width:560px;margin:0 auto;padding:0 12px 8px}
 .rest .bar{background:var(--surface);border:1px solid var(--accent);border-radius:13px;
@@ -129,7 +133,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.01em}
 /* Вспышка экрана — сигнал, которому не нужен звук.
    На айфоне с включённым Режимом блокировки звуковые интерфейсы
    недоступны вовсе, и это единственный способ подать знак. */
-.flash{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:0;
+.flash{position:fixed;inset:0;height:var(--vh);width:var(--vw);transform:translate(var(--vx),var(--vy));z-index:60;pointer-events:none;opacity:0;
   background:var(--accent);transition:opacity .12s linear}
 .flash.on{opacity:.55}
 .flash.soft.on{opacity:.22}
@@ -137,7 +141,8 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.01em}
 /* bottom nav */
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:40;background:rgba(20,22,26,.95);
   backdrop-filter:blur(12px);border-top:1px solid var(--line);
-  padding-bottom:var(--safe-b);display:flex}
+  padding-bottom:var(--safe-b);display:flex;transform:translate(var(--vx),var(--vbot))}
+body.kb .nav{display:none}
 .nav a{flex:1;text-align:center;padding:9px 0 8px;color:var(--faint);font-size:11px;font-weight:700;
   display:flex;flex-direction:column;align-items:center;gap:3px}
 .nav a .ic{font-size:21px;line-height:1}
@@ -184,14 +189,14 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.01em}
 .seg{display:flex;background:var(--surface2);border-radius:11px;padding:3px;gap:3px}
 .seg button{flex:1;padding:9px;border-radius:9px;font-weight:700;font-size:13px;color:var(--muted)}
 .seg button.on{background:var(--accent);color:var(--accent-ink)}
-.toast{position:fixed;bottom:calc(86px + var(--safe-b));left:50%;transform:translateX(-50%);
+.toast{position:fixed;bottom:calc(86px + var(--safe-b));left:50%;transform:translate(calc(-50% + var(--vx)),var(--vbot));
   background:var(--surface2);border:1px solid var(--line);color:var(--text);padding:11px 18px;border-radius:12px;
   font-size:14px;font-weight:700;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 .toast.on{opacity:1}
 .toast.pr{border-color:var(--accent);color:var(--accent)}
 
 /* hold timer overlay */
-.htimer{position:fixed;inset:0;z-index:90;background:rgba(10,11,13,.97);display:none;
+.htimer{position:fixed;inset:0;height:var(--vh);width:var(--vw);transform:translate(var(--vx),var(--vy));z-index:90;background:rgba(10,11,13,.97);display:none;
   align-items:center;justify-content:center;backdrop-filter:blur(4px)}
 .htimer.on{display:flex}
 .ht-inner{text-align:center;padding:20px;width:100%;max-width:420px}
@@ -1945,6 +1950,41 @@ $("#modal").onclick=e=>{if(e.target.id==="modal")closeSheet();};
 
 /* ============ boot ============ */
 let pendingUpdate=false,swReloaded=false;
+/* iOS keeps position:fixed glued to the layout viewport. After the keyboard
+   closes, or after a pinch/double-tap zoom, the visual viewport can stay
+   shifted inside it, so the nav scrolls away with the page and overlays open
+   off-screen. Pin the fixed elements to the visual viewport instead. */
+function trackViewport(){
+  const vv=window.visualViewport; if(!vv)return;
+  const st=document.documentElement.style;
+  // touching root custom properties restyles the whole page: write only changes
+  const last={};
+  const put=(k,v)=>{if(last[k]!==v){last[k]=v;st.setProperty(k,v);}};
+  const apply=()=>{
+    const lh=document.documentElement.clientHeight;
+    // A visual viewport taller than the layout one is just a collapsed
+    // browser address bar: fixed bottom:0 already follows it, so ignore it
+    // (and avoid restyling every frame while the bar animates).
+    const shifted=vv.offsetTop>0||vv.offsetLeft>0||vv.scale>1.01||vv.height<lh;
+    put("--vx",vv.offsetLeft+"px");
+    put("--vy",vv.offsetTop+"px");
+    put("--vbot",(vv.offsetTop+Math.min(0,vv.height-lh))+"px");
+    put("--vh",shifted?vv.height+"px":"100%");
+    put("--vw",shifted?vv.width+"px":"100%");
+    // keyboard open: the nav would sit on top of it, hide it while typing
+    const a=document.activeElement;
+    const typing=a&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.tagName==="SELECT");
+    document.body.classList.toggle("kb",!!typing&&lh-vv.height>120);
+  };
+  vv.addEventListener("resize",apply);
+  vv.addEventListener("scroll",apply);
+  window.addEventListener("scroll",apply,{passive:true});
+  document.addEventListener("focusin",apply);
+  // the keyboard finishes closing after focusout; re-check once it has
+  document.addEventListener("focusout",()=>setTimeout(apply,300));
+  apply();
+}
+trackViewport();
 load();render();
 if("serviceWorker" in navigator){
   window.addEventListener("load",()=>{
